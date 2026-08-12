@@ -27,7 +27,8 @@ insert into bookings (student_id, trial_class_id, status) values
   (2, 2, 'confirmed'),
   (3, 2, 'confirmed'),
   (4, 2, 'confirmed');
-insert into payment_attempts (booking_id, status) select id, 'succeeded' from bookings where trial_class_id = 2 and status = 'confirmed';
+insert into payments (booking_id, gateway_charge_id, payment_intent_id, gateway_status)
+  select id, 'seed_charge_' || id, 'seed_pi_' || id, 'succeeded' from bookings where trial_class_id = 2 and status = 'confirmed';
 
 -- Class 3 (Full Science Class): 4 confirmed students -> full, demonstrates overbooking rejection.
 insert into bookings (student_id, trial_class_id, status) values
@@ -35,11 +36,14 @@ insert into bookings (student_id, trial_class_id, status) values
   (2, 3, 'confirmed'),
   (3, 3, 'confirmed'),
   (4, 3, 'confirmed');
-insert into payment_attempts (booking_id, status) select id, 'succeeded' from bookings where trial_class_id = 3 and status = 'confirmed';
+insert into payments (booking_id, gateway_charge_id, payment_intent_id, gateway_status)
+  select id, 'seed_charge_' || id, 'seed_pi_' || id, 'succeeded' from bookings where trial_class_id = 3 and status = 'confirmed';
 
 -- Duplicate-booking demo: student 2 already confirmed in class 2 (above).
 -- Attempting POST /api/bookings {studentId: 2, trialClassId: 2} again should be rejected.
 
--- Payment-failure demo: a pending booking for class 1 that we can pay with simulateFailure=true.
+-- Declined-at-gateway demo: a pending booking for class 1, used with
+-- POST /api/bookings/9/pay {simulateFailure: true} (forces the mock gateway
+-- to fire charge.failed instead of charge.succeeded/authorized).
 insert into bookings (student_id, trial_class_id, status) values
   (3, 1, 'pending_payment');

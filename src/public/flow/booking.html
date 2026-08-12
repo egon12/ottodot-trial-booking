@@ -2,64 +2,93 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Book a Trial Class</title>
-<link rel="stylesheet" href="/flow/shared.css" />
+<script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body>
-<nav>
-  <a href="/flow/booking.html" class="active">1. Booking</a>
-  <a href="/flow/payment.html">2. Payment</a>
-  <a href="/flow/roster.html">3. Roster</a>
-  <span class="spacer"></span>
-  <a href="/index.html" class="muted">Classic single-page demo &rarr;</a>
-  <button id="resetSessionBtn" class="reset" type="button">Start over</button>
-</nav>
+<body class="min-h-screen bg-slate-100 antialiased">
+<div class="mx-auto max-w-2xl px-4 py-8">
+  <nav aria-label="Flow steps">
+    <ol class="flex flex-wrap items-center gap-2 text-sm">
+      <li><a class="inline-flex items-center rounded-full bg-indigo-600 px-3 py-1 font-medium text-white" aria-current="step" href="/flow/login.html">Log in</a></li>
+      <li><span class="text-slate-400">&rarr;</span></li>
+      <li><a class="inline-flex items-center rounded-full bg-slate-900 px-3 py-1 font-medium text-white" href="/flow/booking.html">1. Booking</a></li>
+      <li><span class="text-slate-400">&rarr;</span></li>
+      <li><a class="inline-flex items-center rounded-full border border-slate-300 bg-white px-3 py-1 font-medium text-slate-600 hover:bg-slate-50" href="/flow/payment.html">2. Payment</a></li>
+      <li><span class="text-slate-400">&rarr;</span></li>
+      <li><a class="inline-flex items-center rounded-full border border-slate-300 bg-white px-3 py-1 font-medium text-slate-600 hover:bg-slate-50" href="/flow/roster.html">3. Roster</a></li>
+      <li class="ml-auto"><button id="resetSessionBtn" type="button" class="text-xs font-medium text-slate-400 underline hover:text-slate-600">Start over</button></li>
+    </ol>
+  </nav>
 
-<h1>Step 1 - Book a trial class</h1>
-<p class="muted">Pick a child and an available trial class. Submitting creates a
-  <code>pending_payment</code> booking and takes you to the Payment step - no seat
-  is reserved yet, capacity is only checked when payment is confirmed.</p>
+  <div id="sessionBar" class="mt-6"></div>
 
-<section>
-  <label for="student">Student</label>
-  <select id="student"></select>
+  <div class="mt-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <h1 class="text-lg font-semibold text-slate-900">Book a trial class</h1>
+    <p class="mt-1 text-sm text-slate-500">Pick one of your children and an available trial class. This creates a
+      <span class="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20">pending payment</span>
+      booking with no seat reserved &mdash; capacity is only checked when payment is confirmed.</p>
 
-  <label for="class">Trial class</label>
-  <select id="class"></select>
+    <div id="noChildren" class="hidden mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700"></div>
 
-  <div>
-    <button id="bookBtn" type="button">Book &amp; continue to payment &rarr;</button>
+    <div class="mt-2 grid gap-4 sm:grid-cols-1">
+      <div>
+        <label for="student" class="block text-sm font-medium text-slate-700">Your child</label>
+        <select id="student" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"></select>
+      </div>
+      <div>
+        <label for="class" class="block text-sm font-medium text-slate-700">Trial class</label>
+        <select id="class" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"></select>
+      </div>
+    </div>
+
+    <button id="bookBtn" type="button"
+            class="mt-5 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700">
+      Book &amp; continue to payment <span aria-hidden="true">&rarr;</span>
+    </button>
+    <div id="result" class="mt-4"></div>
   </div>
-  <div id="result"></div>
-</section>
+
+  <p class="mt-6 text-center text-sm text-slate-500">
+    <a href="/" class="font-medium text-indigo-600 hover:underline">Classic single-page demo &rarr;</a>
+  </p>
+</div>
 
 <script src="/flow/shared.js"></script>
 <script>
-const students = [
-  { id: 1, name: "Chandra Tan" },
-  { id: 2, name: "Dewi Tan" },
-  { id: 3, name: "Eka Santoso" },
-  { id: 4, name: "Fajar Santoso" },
-];
+let students = [];
 
-async function loadClasses() {
+async function loadClasses(selectedId) {
   const { body: classes } = await api("/api/trial-classes");
   document.getElementById("class").innerHTML = classes
-    .map((c) => `<option value="${c.id}">#${c.id} ${c.subject} (${c.seats_remaining}/${c.capacity} seats left)</option>`)
+    .map((c) => `<option value="${c.id}">${c.subject} (${c.seats_remaining}/${c.capacity} seats left)</option>`)
     .join("");
+  if (selectedId) document.getElementById("class").value = selectedId;
 }
 
-function fillStudents() {
-  document.getElementById("student").innerHTML = students
-    .map((s) => `<option value="${s.id}">#${s.id} ${s.name}</option>`)
-    .join("");
+async function render() {
+  const session = await getSession();
+  if (!session.parent) {
+    window.location.href = "/flow/login.html";
+    return;
+  }
+  students = session.students || [];
+  const studentSel = document.getElementById("student");
+  if (students.length === 0) {
+    document.getElementById("noChildren").classList.remove("hidden");
+    document.getElementById("noChildren").textContent = "No children are linked to this account yet.";
+    studentSel.innerHTML = "";
+    return;
+  }
+  studentSel.innerHTML = students.map((s) => `<option value="${s.id}">${s.name}</option>`).join("");
+  await loadClasses();
 }
 
 document.getElementById("bookBtn").addEventListener("click", async () => {
   const studentId = Number(document.getElementById("student").value);
   const trialClassId = Number(document.getElementById("class").value);
   const resultEl = document.getElementById("result");
-  resultEl.innerHTML = "<p class=\"muted\">Booking...</p>";
+  resultEl.innerHTML = '<p class="text-sm text-slate-500">Booking...</p>';
 
   const { ok, body } = await api("/api/session/book", {
     method: "POST",
@@ -67,16 +96,22 @@ document.getElementById("bookBtn").addEventListener("click", async () => {
   });
 
   if (!ok) {
-    resultEl.innerHTML = `<pre>${JSON.stringify(body, null, 2)}</pre>`;
+    resultEl.innerHTML = `
+      <div class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p class="font-medium">${body.error}</p>
+      </div>`;
     return;
   }
 
-  resultEl.innerHTML = `<pre>${JSON.stringify(body, null, 2)}</pre><p>Redirecting to payment...</p>`;
+  resultEl.innerHTML = `
+    <div class="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+      <p class="font-medium">Booking #${body.id} created.</p>
+      <p>Now confirming payment on the next step...</p>
+    </div>`;
   window.location.href = "/flow/payment.html";
 });
 
-fillStudents();
-loadClasses();
+render();
 </script>
 </body>
 </html>

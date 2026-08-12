@@ -2,33 +2,48 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Roster</title>
-<link rel="stylesheet" href="/flow/shared.css" />
+<script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body>
-<nav>
-  <a href="/flow/booking.html">1. Booking</a>
-  <a href="/flow/payment.html">2. Payment</a>
-  <a href="/flow/roster.html" class="active">3. Roster</a>
-  <span class="spacer"></span>
-  <a href="/index.html" class="muted">Classic single-page demo &rarr;</a>
-  <button id="resetSessionBtn" class="reset" type="button">Start over</button>
-</nav>
+<body class="min-h-screen bg-slate-100 antialiased">
+<div class="mx-auto max-w-3xl px-4 py-8">
+  <nav aria-label="Flow steps">
+    <ol class="flex flex-wrap items-center gap-2 text-sm">
+      <li><a class="inline-flex items-center rounded-full border border-slate-300 bg-white px-3 py-1 font-medium text-slate-600 hover:bg-slate-50" href="/flow/login.html">Log in</a></li>
+      <li><span class="text-slate-400">&rarr;</span></li>
+      <li><a class="inline-flex items-center rounded-full border border-slate-300 bg-white px-3 py-1 font-medium text-slate-600 hover:bg-slate-50" href="/flow/booking.html">1. Booking</a></li>
+      <li><span class="text-slate-400">&rarr;</span></li>
+      <li><a class="inline-flex items-center rounded-full border border-slate-300 bg-white px-3 py-1 font-medium text-slate-600 hover:bg-slate-50" href="/flow/payment.html">2. Payment</a></li>
+      <li><span class="text-slate-400">&rarr;</span></li>
+      <li><a class="inline-flex items-center rounded-full bg-slate-900 px-3 py-1 font-medium text-white" href="/flow/roster.html">3. Roster</a></li>
+      <li class="ml-auto"><button id="resetSessionBtn" type="button" class="text-xs font-medium text-slate-400 underline hover:text-slate-600">Start over</button></li>
+    </ol>
+  </nav>
 
-<h1>Step 3 - Roster</h1>
+  <div id="sessionBar" class="mt-6"></div>
 
-<section>
-  <h2>Your booking (student view)</h2>
-  <div id="ownBooking">Loading...</div>
-</section>
+  <div class="mt-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-500">Your booking</h2>
+    <div id="ownBooking" class="mt-3 text-sm">Loading...</div>
+  </div>
 
-<section>
-  <h2>Class roster (teacher view)</h2>
-  <label for="rosterClass">Trial class</label>
-  <select id="rosterClass"></select>
-  <button id="rosterBtn" type="button">Load roster</button>
-  <div id="rosterResult"></div>
-</section>
+  <div class="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-500">Class roster (teacher view)</h2>
+    <div class="mt-3">
+      <label for="rosterClass" class="block text-sm font-medium text-slate-700">Trial class</label>
+      <div class="mt-1 flex gap-2">
+        <select id="rosterClass" class="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"></select>
+        <button id="rosterBtn" type="button" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-slate-800">Load roster</button>
+      </div>
+    </div>
+    <div id="rosterResult" class="mt-4"></div>
+  </div>
+
+  <p class="mt-6 text-center text-sm text-slate-500">
+    <a href="/" class="font-medium text-indigo-600 hover:underline">Classic single-page demo &rarr;</a>
+  </p>
+</div>
 
 <script src="/flow/shared.js"></script>
 <script>
@@ -36,32 +51,56 @@ async function renderOwnBooking() {
   const session = await getSession();
   const el = document.getElementById("ownBooking");
   if (!session.bookingId || !session.booking) {
-    el.innerHTML = `<p class="muted">No booking yet for this session. <a href="/flow/booking.html">Book a class &rarr;</a></p>`;
+    el.innerHTML = `<p class="text-slate-500">No booking yet for this session. <a href="/flow/booking.html" class="font-medium text-indigo-600 underline">Book a class &rarr;</a></p>`;
     return;
   }
   const b = session.booking;
-  el.innerHTML = `<p>Booking #${b.id}: ${b.class_subject} for ${b.student_name} -
-    <span class="status ${b.status}">${b.status}</span></p>`;
+  el.innerHTML = `
+    <div class="flex items-center justify-between gap-4">
+      <p class="text-slate-700">Booking <span class="font-semibold text-slate-900">#${b.id}</span>: ${b.class_subject} for ${b.student_name}</p>
+      ${statusBadge(b.status)}
+    </div>`;
 }
 
 async function loadClasses() {
   const { body: classes } = await api("/api/trial-classes");
   document.getElementById("rosterClass").innerHTML = classes
-    .map((c) => `<option value="${c.id}">#${c.id} ${c.subject} (${c.seats_remaining}/${c.capacity} seats left)</option>`)
+    .map((c) => `<option value="${c.id}">${c.subject} (${c.seats_remaining}/${c.capacity} seats left)</option>`)
     .join("");
 }
 
-document.getElementById("rosterBtn").addEventListener("click", async () => {
+async function loadRoster() {
   const id = document.getElementById("rosterClass").value;
   const { body } = await api(`/api/trial-classes/${id}/roster`);
   const rows = body.roster
-    .map((r) => `<tr><td>${r.student_id}</td><td>${r.student_name}</td><td>${r.booking_id}</td><td><span class="status confirmed">${r.status}</span></td></tr>`)
+    .map(
+      (r) => `<tr class="border-b border-slate-100 last:border-0">
+        <td class="px-3 py-2 text-slate-500">${r.student_id}</td>
+        <td class="px-3 py-2 font-medium text-slate-900">${r.student_name}</td>
+        <td class="px-3 py-2 text-slate-500">${r.booking_id}</td>
+        <td class="px-3 py-2">${statusBadge(r.status)}</td>
+      </tr>`,
+    )
     .join("");
   document.getElementById("rosterResult").innerHTML = `
-    <p>${body.trialClass.subject} - ${body.roster.length}/${body.trialClass.capacity} confirmed</p>
-    <table><thead><tr><th>Student ID</th><th>Name</th><th>Booking ID</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>
-  `;
-});
+    <div class="mb-3 flex items-baseline gap-2 text-sm">
+      <span class="font-semibold text-slate-900">${body.trialClass.subject}</span>
+      <span class="text-slate-500">${body.roster.length}/${body.trialClass.capacity} confirmed</span>
+    </div>
+    <table class="w-full text-sm">
+      <thead>
+        <tr class="text-left text-xs uppercase tracking-wide text-slate-400">
+          <th class="px-3 py-2 font-medium">Student ID</th>
+          <th class="px-3 py-2 font-medium">Name</th>
+          <th class="px-3 py-2 font-medium">Booking ID</th>
+          <th class="px-3 py-2 font-medium">Status</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+document.getElementById("rosterBtn").addEventListener("click", loadRoster);
 
 renderOwnBooking();
 loadClasses();

@@ -2,26 +2,40 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Payment</title>
-<link rel="stylesheet" href="/flow/shared.css" />
+<script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body>
-<nav>
-  <a href="/flow/booking.html">1. Booking</a>
-  <a href="/flow/payment.html" class="active">2. Payment</a>
-  <a href="/flow/roster.html">3. Roster</a>
-  <span class="spacer"></span>
-  <a href="/index.html" class="muted">Classic single-page demo &rarr;</a>
-  <button id="resetSessionBtn" class="reset" type="button">Start over</button>
-</nav>
+<body class="min-h-screen bg-slate-100 antialiased">
+<div class="mx-auto max-w-2xl px-4 py-8">
+  <nav aria-label="Flow steps">
+    <ol class="flex flex-wrap items-center gap-2 text-sm">
+      <li><a class="inline-flex items-center rounded-full border border-slate-300 bg-white px-3 py-1 font-medium text-slate-600 hover:bg-slate-50" href="/flow/login.html">Log in</a></li>
+      <li><span class="text-slate-400">&rarr;</span></li>
+      <li><a class="inline-flex items-center rounded-full border border-slate-300 bg-white px-3 py-1 font-medium text-slate-600 hover:bg-slate-50" href="/flow/booking.html">1. Booking</a></li>
+      <li><span class="text-slate-400">&rarr;</span></li>
+      <li><a class="inline-flex items-center rounded-full bg-slate-900 px-3 py-1 font-medium text-white" href="/flow/payment.html">2. Payment</a></li>
+      <li><span class="text-slate-400">&rarr;</span></li>
+      <li><a class="inline-flex items-center rounded-full border border-slate-300 bg-white px-3 py-1 font-medium text-slate-600 hover:bg-slate-50" href="/flow/roster.html">3. Roster</a></li>
+      <li class="ml-auto"><button id="resetSessionBtn" type="button" class="text-xs font-medium text-slate-400 underline hover:text-slate-600">Start over</button></li>
+    </ol>
+  </nav>
 
-<h1>Step 2 - Payment</h1>
-<div id="body">Loading...</div>
+  <div id="sessionBar" class="mt-6"></div>
+
+  <div class="mt-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <div id="body" class="text-sm text-slate-600">Loading...</div>
+  </div>
+
+  <p class="mt-6 text-center text-sm text-slate-500">
+    <a href="/" class="font-medium text-indigo-600 hover:underline">Classic single-page demo &rarr;</a>
+  </p>
+</div>
 
 <script src="/flow/shared.js"></script>
 <script>
 function fmtBooking(booking) {
-  return `Booking #${booking.id} - ${booking.class_subject} for ${booking.student_name}`;
+  return `Booking <span class="font-semibold text-slate-900">#${booking.id}</span> &mdash; ${booking.class_subject} for ${booking.student_name}`;
 }
 
 async function render() {
@@ -30,10 +44,8 @@ async function render() {
 
   if (!session.bookingId || !session.booking) {
     el.innerHTML = `
-      <section>
-        <p>No booking in progress for this session.</p>
-        <p><a href="/flow/booking.html">Go to Booking &rarr;</a></p>
-      </section>`;
+      <p>No booking in progress for this session.</p>
+      <a href="/flow/booking.html" class="mt-3 inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700">Go to booking &rarr;</a>`;
     return;
   }
 
@@ -41,41 +53,49 @@ async function render() {
 
   if (booking.status !== "pending_payment") {
     el.innerHTML = `
-      <section>
+      <div class="flex items-center justify-between gap-4">
         <p>${fmtBooking(booking)}</p>
-        <p>Status: <span class="status ${booking.status}">${booking.status}</span></p>
-        <p><a href="/flow/roster.html">View roster &rarr;</a> &middot;
-           <a href="/flow/booking.html">Book another &rarr;</a></p>
-      </section>`;
+        ${statusBadge(booking.status)}
+      </div>
+      <div class="mt-4 flex gap-2">
+        <a href="/flow/roster.html" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700">View roster &rarr;</a>
+        <a href="/flow/booking.html" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Book another</a>
+      </div>`;
     return;
   }
 
   el.innerHTML = `
-    <section class="gateway">
-      <p class="muted">Simulated redirect to a payment gateway</p>
-      <p>${fmtBooking(booking)}</p>
-      <p class="muted">Mock amount: $50.00</p>
-      <button id="payBtn" type="button">Pay now</button>
-      <button id="payFailBtn" type="button" class="secondary">Simulate payment failure</button>
-    </section>
-    <div id="payResult"></div>`;
+    <div class="rounded-xl border-2 border-dashed border-indigo-200 bg-indigo-50/50 p-6 text-center">
+      <p class="text-sm font-medium text-indigo-400 uppercase tracking-wide">Gateway-hosted checkout</p>
+      <p class="mt-3 text-base">${fmtBooking(booking)}</p>
+      <div class="mt-2 inline-flex items-baseline gap-1">
+        <span class="text-xs text-slate-500">Amount</span>
+        <span class="text-2xl font-bold text-slate-900">$50.00</span>
+      </div>
+      <div class="mt-5 flex flex-wrap justify-center gap-2">
+        <button id="goGatewayBtn" type="button" class="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700">Continue to payment gateway &rarr;</button>
+        <button id="goDeclineBtn" type="button" class="rounded-lg border border-red-300 bg-white px-5 py-2 text-sm font-semibold text-red-600 hover:bg-red-50">Simulate a declined card</button>
+      </div>
+      <p class="mt-4 text-xs text-slate-500">You'll be redirected to the gateway's hosted checkout page (Acme Pay). The booking is only settled when the gateway's signed webhook arrives back at the app.</p>
+    </div>
+    <div id="payResult" class="mt-4"></div>`;
 
-  async function pay(simulateFailure) {
-    document.getElementById("payResult").innerHTML = "<p class=\"muted\">Processing payment...</p>";
-    const { body } = await api("/api/session/pay", {
+  async function startCheckout(forceDecline) {
+    const resultEl = document.getElementById("payResult");
+    resultEl.innerHTML = '<p class="text-sm text-slate-500">Starting payment at the gateway...</p>';
+    const { ok, body } = await api("/api/session/pay/start", {
       method: "POST",
-      body: JSON.stringify({ simulateFailure }),
+      body: JSON.stringify({ forceDecline }),
     });
-    document.getElementById("payResult").innerHTML = `
-      <section>
-        <p>Result: <span class="status ${body.status}">${body.status}</span>${body.reason ? ` (${body.reason})` : ""}</p>
-        <p><a href="/flow/roster.html">View roster &rarr;</a> &middot;
-           <a href="/flow/booking.html">Book another &rarr;</a></p>
-      </section>`;
+    if (!ok) {
+      resultEl.innerHTML = `<p class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">${body.error}</p>`;
+      return;
+    }
+    window.location.href = `/flow/gateway-checkout.html?intent=${body.paymentIntentId}`;
   }
 
-  document.getElementById("payBtn").addEventListener("click", () => pay(false));
-  document.getElementById("payFailBtn").addEventListener("click", () => pay(true));
+  document.getElementById("goGatewayBtn").addEventListener("click", () => startCheckout(false));
+  document.getElementById("goDeclineBtn").addEventListener("click", () => startCheckout(true));
 }
 
 render();

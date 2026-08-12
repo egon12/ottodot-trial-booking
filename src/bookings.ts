@@ -1,4 +1,3 @@
-import type { PoolClient } from "pg";
 import { pool } from "./db/pool.js";
 
 export type BookingStatus = "pending_payment" | "confirmed" | "payment_failed" | "cancelled";
@@ -21,7 +20,8 @@ export class BookingError extends Error {
 /**
  * Creates a pending_payment booking. Does NOT reserve a seat - capacity is
  * only authoritatively checked/reserved at payment-confirmation time (see
- * confirmPayment). This keeps "browsing/starting checkout" cheap and side
+ * handleGatewayEvent in src/payments.ts). This keeps "browsing/starting
+ * checkout" cheap and side
  * effect free, and avoids having to expire abandoned pending bookings to
  * free up seats.
  */
@@ -72,108 +72,31 @@ export async function getBookingDetail(bookingId: number) {
   return result.rows[0] ?? null;
 }
 
-/**
- * The core last-seat race handling.
- *
- * `SELECT ... FOR UPDATE` on the trial_classes row means concurrent calls to
- * confirmPayment for the SAME class serialize on that row lock: the second
- * transaction blocks until the first commits/rolls back, then re-reads the
- * confirmed count with the first transaction's effects already visible. So
- * of two concurrent "last seat" payment confirmations, only one can ever
- * observe count < capacity and confirm; the other deterministically sees the
- * class full and fails with payment_failed / seat_lost.
- *
- * The unique partial index on bookings(student_id, trial_class_id) WHERE
- * status = 'confirmed' is a second, independent guard against duplicate
- * confirmed rows, enforced by Postgres itself. The application-level
- * duplicate check below (for the case where a student has two separate
- * pending_payment bookings for the same class) exists so that hitting this
- * index returns a clean payment_failed instead of an unhandled 500.
- */
-export async function confirmPayment(bookingId: number, options: { simulateFailure?: boolean } = {}) {
-  const client: PoolClient = await pool.connect();
-  try {
-    await client.query("begin");
+// The last-seat race handling (SELECT ... FOR UPDATE on trial_classes, the
+// duplicate-confirmed guard, capacity recount, etc.) now lives in
+// src/payments.ts as handleGatewayEvent, triggered by a gateway webhook
+// instead of a direct call - see PAYMENT_RACE_CONDITION.md. Starting a
+// payment (creating the gateway payment intent) lives there too, as
+// initiatePayment.
 
-    const bookingResult = await client.query(
-      "select id, student_id, trial_class_id, status from bookings where id = $1 for update",
-      [bookingId],
-    );
-    const booking = bookingResult.rows[0];
-    if (!booking) throw new BookingError("Booking not found", "BOOKING_NOT_FOUND");
-    if (booking.status !== "pending_payment") {
-      throw new BookingError(`Booking is not payable (status: ${booking.status})`, "BOOKING_NOT_PAYABLE");
-    }
+export async function listParents() {
+  const result = await pool.query("select id, name, email from parents order by id");
+  return result.rows;
+}
 
-    // Lock the class row so concurrent confirmations for this class serialize.
-    const classResult = await client.query(
-      "select id, capacity from trial_classes where id = $1 for update",
-      [booking.trial_class_id],
-    );
-    const trialClass = classResult.rows[0];
+export async function getParentById(parentId: number) {
+  const result = await pool.query("select id, name, email from parents where id = $1", [parentId]);
+  return result.rows[0] ?? null;
+}
 
-    // A student can end up with more than one pending_payment booking for the
-    // same class (e.g. they started checkout twice in separate tabs). Both
-    // pay calls serialize on the class row lock above, so it's safe to check
-    // here for an already-confirmed booking by this same student for this
-    // class and fail the second one gracefully instead of hitting the
-    // partial unique index as a raw, unhandled constraint violation.
-    const duplicateResult = await client.query(
-      "select id from bookings where student_id = $1 and trial_class_id = $2 and status = 'confirmed' and id != $3",
-      [booking.student_id, booking.trial_class_id, bookingId],
-    );
-    if (duplicateResult.rowCount && duplicateResult.rowCount > 0) {
-      await client.query(
-        "insert into payment_attempts (booking_id, status, reason) values ($1, 'failed', 'duplicate_confirmed')",
-        [bookingId],
-      );
-      await client.query("update bookings set status = 'payment_failed', updated_at = now() where id = $1", [
-        bookingId,
-      ]);
-      await client.query("commit");
-      return { status: "payment_failed", reason: "duplicate_confirmed" } as const;
-    }
+export async function getParentByEmail(email: string) {
+  const result = await pool.query("select id, name, email from parents where lower(email) = lower($1)", [email]);
+  return result.rows[0] ?? null;
+}
 
-    const countResult = await client.query(
-      "select count(*)::int as confirmed_count from bookings where trial_class_id = $1 and status = 'confirmed'",
-      [booking.trial_class_id],
-    );
-    const confirmedCount: number = countResult.rows[0].confirmed_count;
-
-    if (confirmedCount >= trialClass.capacity) {
-      await client.query(
-        "insert into payment_attempts (booking_id, status, reason) values ($1, 'failed', 'seat_lost')",
-        [bookingId],
-      );
-      await client.query("update bookings set status = 'payment_failed', updated_at = now() where id = $1", [
-        bookingId,
-      ]);
-      await client.query("commit");
-      return { status: "payment_failed", reason: "seat_lost" } as const;
-    }
-
-    if (options.simulateFailure) {
-      await client.query(
-        "insert into payment_attempts (booking_id, status, reason) values ($1, 'failed', 'simulated_failure')",
-        [bookingId],
-      );
-      await client.query("update bookings set status = 'payment_failed', updated_at = now() where id = $1", [
-        bookingId,
-      ]);
-      await client.query("commit");
-      return { status: "payment_failed", reason: "simulated_failure" } as const;
-    }
-
-    await client.query("insert into payment_attempts (booking_id, status) values ($1, 'succeeded')", [bookingId]);
-    await client.query("update bookings set status = 'confirmed', updated_at = now() where id = $1", [bookingId]);
-    await client.query("commit");
-    return { status: "confirmed" } as const;
-  } catch (err) {
-    await client.query("rollback");
-    throw err;
-  } finally {
-    client.release();
-  }
+export async function listStudentsByParent(parentId: number) {
+  const result = await pool.query("select id, name from students where parent_id = $1 order by id", [parentId]);
+  return result.rows;
 }
 
 export async function listTrialClasses() {

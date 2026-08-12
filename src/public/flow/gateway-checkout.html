@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Secure Checkout</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-slate-200 antialiased">
+<div class="flex min-h-screen items-center justify-center p-4">
+  <div class="w-full max-w-md">
+    <div class="mb-6 text-center">
+      <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-600">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h2m4 0h4M5 6h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2z" />
+        </svg>
+      </div>
+      <p class="mt-2 text-sm font-medium text-slate-500">Acme Pay &middot; secure hosted checkout</p>
+    </div>
+
+    <div id="content" class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <p class="text-sm text-slate-500">Loading checkout...</p>
+    </div>
+
+    <p id="gatewayNote" class="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-center text-xs text-slate-400">
+      Simulated payment gateway. In this demo the gateway page is hosted by the
+      Ottodot app itself; the booking is only settled when the signed webhook is
+      delivered back to <code>/api/gateway/webhook</code>.
+    </p>
+  </div>
+</div>
+
+<script src="/flow/shared.js"></script>
+<script>
+const params = new URLSearchParams(window.location.search);
+const paymentIntentId = params.get("intent");
+
+async function render() {
+  const el = document.getElementById("content");
+  if (!paymentIntentId) {
+    el.innerHTML = `<p class="text-sm text-slate-500">No payment intent provided. <a href="/flow/booking.html" class="font-medium text-indigo-600 underline">Start again</a></p>`;
+    return;
+  }
+
+  let session;
+  try {
+    session = await getSession();
+  } catch {
+    session = {};
+  }
+  const booking = session.booking;
+  const label = booking ? `${booking.class_subject} &mdash; ${booking.student_name}` : "Ottodot trial class";
+
+  el.innerHTML = `
+    <div class="flex items-start gap-3">
+      <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 flex-shrink-0 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+      </svg>
+      <div class="min-w-0">
+        <p class="text-sm text-slate-500">Acme Pay</p>
+        <p class="truncate font-semibold text-slate-900">${label}</p>
+      </div>
+    </div>
+
+    <div class="mt-5 space-y-3">
+      <div>
+        <label for="cardNum" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Card number</label>
+        <input id="cardNum" value="4242 4242 4242 4242" disabled class="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700" />
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label for="cardExp" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Expiry</label>
+          <input id="cardExp" value="12/28" disabled class="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700" />
+        </div>
+        <div>
+          <label for="cardCvc" class="block text-xs font-medium uppercase tracking-wide text-slate-400">CVC</label>
+          <input id="cardCvc" value="123" disabled class="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700" />
+        </div>
+      </div>
+    </div>
+
+    <div id="payArea" class="mt-5 flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
+      <div class="flex items-baseline gap-1">
+        <span class="text-xs text-slate-500">Amount</span>
+        <span class="text-2xl font-bold text-slate-900">$50.00</span>
+      </div>
+      <button id="payBtn" type="button" class="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700">Pay $50.00</button>
+    </div>
+    <div id="result" class="mt-4"></div>`;
+
+  document.getElementById("payBtn").addEventListener("click", async () => {
+    const btn = document.getElementById("payBtn");
+    const resultEl = document.getElementById("result");
+    btn.disabled = true;
+    btn.textContent = "Processing...";
+    resultEl.innerHTML = '<p class="text-sm text-slate-500">Contacting the gateway...</p>';
+
+    // 1) The gateway completes the charge and returns the resulting webhook
+    //    event, pre-signed for us to deliver (a real gateway would POST this
+    //    to our webhook URL itself).
+    const { ok, body } = await api("/api/gateway/_mock/complete", {
+      method: "POST",
+      body: JSON.stringify({ paymentIntentId }),
+    });
+    if (!ok || !body.signature) {
+      resultEl.innerHTML = `<p class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">${body.error || "Gateway error"}</p>`;
+      btn.textContent = "Pay $50.00";
+      btn.disabled = false;
+      return;
+    }
+
+    resultEl.innerHTML = '<p class="text-sm text-slate-500">Charge completed &mdash; delivering webhook to Ottodot...</p>';
+
+    // 2) Deliver the signed webhook to our own endpoint, exactly as a real
+    //    gateway would. handleGatewayEvent settles the booking (confirm /
+    //    payment_failed / refund) inside its capacity-checking transaction.
+    const webhookRes = await fetch("/api/gateway/webhook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Gateway-Signature": body.signature },
+      body: JSON.stringify(body.event),
+    });
+    const settled = await webhookRes.json();
+
+    const reason = settled.reason ? `<span class="text-slate-500">(${settled.reason})</span>` : "";
+    resultEl.innerHTML = `
+      <div class="rounded-lg bg-slate-50 px-4 py-3">
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-medium">Payment</span>
+            ${statusBadge(settled.status)} ${reason}
+          </div>
+        </div>
+        <div class="mt-3 flex gap-2">
+          <a href="/flow/payment.html" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700">Continue in the app &rarr;</a>
+        </div>
+      </div>`;
+    btn.remove();
+  });
+}
+
+render();
+</script>
+</body>
+</html>

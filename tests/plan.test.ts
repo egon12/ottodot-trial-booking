@@ -98,18 +98,21 @@ describe("3. overbooking / capacity", () => {
     expect(roster.body.roster.length).toBe(4);
   });
 
-  it("3.3 a seat_lost payment failure records a failed payment attempt, never a paid one", async () => {
+  it("3.3 a seat_lost payment failure records exactly one payment row, and it gets refunded", async () => {
     const studentId = await freshStudent("Too Late Kid");
     const bookingId = await bookAndReturnId(studentId, 3); // class 3 is already full
 
     await request(app).post(`/api/bookings/${bookingId}/pay`).send({});
-    const attempts = await pool.query(
-      "select status, reason from payment_attempts where booking_id = $1",
+    const payments = await pool.query(
+      "select gateway_status, reason, refund_status from payments where booking_id = $1",
       [bookingId],
     );
-    expect(attempts.rows).toHaveLength(1);
-    expect(attempts.rows[0].status).toBe("failed");
-    expect(attempts.rows[0].reason).toBe("seat_lost");
+    expect(payments.rows).toHaveLength(1);
+    // Money did move (hosted-checkout charges on completion) - the seat claim
+    // rejected it after the fact, so it's refunded, not "failed".
+    expect(payments.rows[0].gateway_status).toBe("succeeded");
+    expect(payments.rows[0].reason).toBe("seat_lost");
+    expect(payments.rows[0].refund_status).toBe("refunded");
   });
 });
 
@@ -208,15 +211,15 @@ describe("6. admin / roster view", () => {
 });
 
 describe("7. data integrity invariants", () => {
-  it("7.3 every confirmed booking has a succeeded payment attempt", async () => {
+  it("7.3 every confirmed booking has a settled (succeeded/captured) payment", async () => {
     const studentId = await freshStudent("Paid Properly Kid");
     const bookingId = await bookAndReturnId(studentId, 1);
     await request(app).post(`/api/bookings/${bookingId}/pay`).send({});
 
     const rows = await pool.query(
       `select b.id,
-              exists(select 1 from payment_attempts pa
-                     where pa.booking_id = b.id and pa.status = 'succeeded') as has_success
+              exists(select 1 from payments p
+                     where p.booking_id = b.id and p.gateway_status in ('succeeded', 'captured')) as has_success
        from bookings b where b.status = 'confirmed'`,
     );
     for (const row of rows.rows) {

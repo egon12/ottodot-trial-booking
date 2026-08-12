@@ -2,54 +2,61 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Ottodot Trial Booking (demo)</title>
-<style>
-  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #222; }
-  h1 { font-size: 1.3rem; }
-  section { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin-bottom: 1.5rem; }
-  label { display: block; margin: 0.5rem 0 0.2rem; font-size: 0.9rem; }
-  select, button { font-size: 1rem; padding: 0.4rem; }
-  button { cursor: pointer; margin-top: 0.75rem; margin-right: 0.5rem; }
-  pre { background: #f6f6f6; padding: 0.75rem; border-radius: 6px; overflow-x: auto; }
-  table { border-collapse: collapse; width: 100%; margin-top: 0.5rem; }
-  td, th { border: 1px solid #ddd; padding: 0.4rem 0.6rem; text-align: left; font-size: 0.9rem; }
-  .status { font-weight: bold; }
-</style>
+<script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body>
-<h1>Ottodot Trial Booking (demo)</h1>
-<p style="font-size:0.9rem"><a href="/flow/booking.html">Try the 3-page session-based flow (Booking / Payment / Roster) &rarr;</a></p>
+<body class="min-h-screen bg-slate-100 antialiased">
+<div class="mx-auto max-w-3xl px-4 py-8">
+  <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <p class="text-2xl font-bold text-indigo-600">ottodot</p>
+      <p class="mt-1 text-sm text-slate-500">Trial booking demo &mdash; admin/dev view (any student)</p>
+    </div>
+    <a href="/flow/login.html" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700">Parent flow (log in) &rarr;</a>
+  </header>
 
-<section>
-  <h2>1. Book a trial class</h2>
-  <label for="student">Student</label>
-  <select id="student"></select>
-  <label for="class">Trial class</label>
-  <select id="class"></select>
-  <div>
-    <button id="bookBtn">Book (create pending booking)</button>
-  </div>
-  <div id="bookingResult"></div>
-</section>
+  <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm shadow-sm">
+    <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-500">1 &middot; Book a trial class</h2>
+    <div class="mt-3 grid gap-4 sm:grid-cols-2">
+      <div>
+        <label for="student" class="block text-sm font-medium text-slate-700">Student</label>
+        <select id="student" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"></select>
+      </div>
+      <div>
+        <label for="class" class="block text-sm font-medium text-slate-700">Trial class</label>
+        <select id="class" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"></select>
+      </div>
+    </div>
+    <button id="bookBtn" type="button" class="mt-5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700">Book (create pending booking)</button>
+    <div id="bookingResult" class="mt-4"></div>
+  </section>
 
-<section>
-  <h2>2. Pay for a booking</h2>
-  <label for="bookingId">Booking ID</label>
-  <input id="bookingId" type="number" style="font-size:1rem;padding:0.4rem;width:6rem" />
-  <div>
-    <button id="payBtn">Pay (succeed)</button>
-    <button id="payFailBtn">Pay (simulate failure)</button>
-  </div>
-  <div id="payResult"></div>
-</section>
+  <section class="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-500">2 &middot; Pay for a booking</h2>
+    <div class="mt-3">
+      <label for="bookingId" class="block text-sm font-medium text-slate-700">Booking ID</label>
+      <input id="bookingId" type="number" class="mt-1 w-40 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
+    </div>
+    <div class="mt-4 flex gap-2">
+      <button id="payBtn" type="button" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700">Pay (succeed)</button>
+      <button id="payFailBtn" type="button" class="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50">Pay (simulate failure)</button>
+    </div>
+    <div id="payResult" class="mt-4"></div>
+  </section>
 
-<section>
-  <h2>3. Roster (admin/teacher view)</h2>
-  <label for="rosterClass">Trial class</label>
-  <select id="rosterClass"></select>
-  <button id="rosterBtn">Load roster</button>
-  <div id="rosterResult"></div>
-</section>
+  <section class="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-500">3 &middot; Roster (admin/teacher view)</h2>
+    <div class="mt-3">
+      <label for="rosterClass" class="block text-sm font-medium text-slate-700">Trial class</label>
+      <div class="mt-1 flex gap-2">
+        <select id="rosterClass" class="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"></select>
+        <button id="rosterBtn" type="button" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-slate-800">Load roster</button>
+      </div>
+    </div>
+    <div id="rosterResult" class="mt-4"></div>
+  </section>
+</div>
 
 <script>
 const students = [
@@ -59,19 +66,24 @@ const students = [
   { id: 4, name: "Fajar Santoso" },
 ];
 
+function renderJson(el, data, ok) {
+  const cls = ok ? "bg-slate-50" : "bg-red-50";
+  el.innerHTML = `<pre class="overflow-x-auto rounded-lg ${cls} px-3 py-2 text-xs">${JSON.stringify(data, null, 2)}</pre>`;
+}
+
 async function loadClasses() {
   const res = await fetch("/api/trial-classes");
   const classes = await res.json();
   for (const sel of [document.getElementById("class"), document.getElementById("rosterClass")]) {
     sel.innerHTML = classes
-      .map((c) => `<option value="${c.id}">#${c.id} ${c.subject} (${c.seats_remaining}/${c.capacity} seats left)</option>`)
+      .map((c) => `<option value="${c.id}">${c.subject} (${c.seats_remaining}/${c.capacity} seats left)</option>`)
       .join("");
   }
 }
 
 function fillStudents() {
   document.getElementById("student").innerHTML = students
-    .map((s) => `<option value="${s.id}">#${s.id} ${s.name}</option>`)
+    .map((s) => `<option value="${s.id}">${s.name}</option>`)
     .join("");
 }
 
@@ -84,7 +96,7 @@ document.getElementById("bookBtn").addEventListener("click", async () => {
     body: JSON.stringify({ studentId, trialClassId }),
   });
   const body = await res.json();
-  document.getElementById("bookingResult").innerHTML = `<pre>${JSON.stringify(body, null, 2)}</pre>`;
+  renderJson(document.getElementById("bookingResult"), body, res.ok);
   if (res.ok) document.getElementById("bookingId").value = body.id;
   loadClasses();
 });
@@ -97,7 +109,7 @@ async function pay(simulateFailure) {
     body: JSON.stringify({ simulateFailure }),
   });
   const body = await res.json();
-  document.getElementById("payResult").innerHTML = `<pre class="status">${JSON.stringify(body, null, 2)}</pre>`;
+  renderJson(document.getElementById("payResult"), body, res.ok);
   loadClasses();
 }
 document.getElementById("payBtn").addEventListener("click", () => pay(false));
@@ -108,12 +120,33 @@ document.getElementById("rosterBtn").addEventListener("click", async () => {
   const res = await fetch(`/api/trial-classes/${id}/roster`);
   const body = await res.json();
   const rows = body.roster
-    .map((r) => `<tr><td>${r.student_id}</td><td>${r.student_name}</td><td>${r.booking_id}</td><td>${r.status}</td></tr>`)
+    .map(
+      (r) => `<tr class="border-b border-slate-100 last:border-0">
+        <td class="px-3 py-2 text-slate-500">${r.student_id}</td>
+        <td class="px-3 py-2 font-medium text-slate-900">${r.student_name}</td>
+        <td class="px-3 py-2 text-slate-500">${r.booking_id}</td>
+        <td class="px-3 py-2">
+          <span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20">${r.status}</span>
+        </td>
+      </tr>`,
+    )
     .join("");
   document.getElementById("rosterResult").innerHTML = `
-    <p>${body.trialClass.subject} - ${body.roster.length}/${body.trialClass.capacity} confirmed</p>
-    <table><thead><tr><th>Student ID</th><th>Name</th><th>Booking ID</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>
-  `;
+    <div class="mb-3 flex items-baseline gap-2 text-sm">
+      <span class="font-semibold text-slate-900">${body.trialClass.subject}</span>
+      <span class="text-slate-500">${body.roster.length}/${body.trialClass.capacity} confirmed</span>
+    </div>
+    <table class="w-full text-sm">
+      <thead>
+        <tr class="text-left text-xs uppercase tracking-wide text-slate-400">
+          <th class="px-3 py-2 font-medium">Student ID</th>
+          <th class="px-3 py-2 font-medium">Name</th>
+          <th class="px-3 py-2 font-medium">Booking ID</th>
+          <th class="px-3 py-2 font-medium">Status</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>`;
 });
 
 fillStudents();
