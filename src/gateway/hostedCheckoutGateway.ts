@@ -36,11 +36,12 @@ export function createHostedCheckoutGateway(): PaymentGateway {
       } satisfies CreatePaymentIntentResult;
     },
 
-    async completeCheckout(paymentIntentId) {
+    async completeCheckout(paymentIntentId, options = {}) {
       const intent = intents.get(paymentIntentId);
       if (!intent) throw new GatewayError(`Unknown payment intent ${paymentIntentId}`, "UNKNOWN_INTENT");
+      const failed = options.forceDecline ? true : intent.outcome === "failed";
       const event: GatewayEvent =
-        intent.outcome === "succeeded"
+        !failed
           ? {
               type: "charge.succeeded",
               chargeId: intent.chargeId,

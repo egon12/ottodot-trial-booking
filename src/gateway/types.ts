@@ -48,8 +48,12 @@ export interface PaymentGateway {
    * (or the gateway's redirect/3DS step) and returns the resulting webhook
    * event. A real gateway would deliver this asynchronously to our webhook
    * URL; we return it directly so callers can decide when/how to deliver it.
+   *
+   * `forceDecline` lets the simulated gateway page decide the outcome at
+   * completion time (e.g. the parent "entering" a declining card number) -
+   * this is how the demo UI simulates a declined payment, inside the gateway.
    */
-  completeCheckout(paymentIntentId: string): Promise<GatewayEvent>;
+  completeCheckout(paymentIntentId: string, options?: { forceDecline?: boolean }): Promise<GatewayEvent>;
 
   /** Only meaningful when supportsAuthorizeCapture is true; throws NOT_SUPPORTED otherwise. */
   capture(paymentIntentId: string): Promise<{ status: "captured" }>;

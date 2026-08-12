@@ -50,6 +50,9 @@ async function render() {
   }
   const booking = session.booking;
   const label = booking ? `${booking.class_subject} &mdash; ${booking.student_name}` : "Ottodot trial class";
+  const gatewayMode = session.gatewayMode || "hosted_checkout";
+  const isAuth = gatewayMode === "authorize_capture";
+  const actionVerb = isAuth ? "Authorize" : "Charge";
 
   el.innerHTML = `
     <div class="flex items-start gap-3">
@@ -57,7 +60,7 @@ async function render() {
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
       </svg>
       <div class="min-w-0">
-        <p class="text-sm text-slate-500">Acme Pay</p>
+        <p class="text-sm text-slate-500">Acme Pay &middot; ${isAuth ? "Authorize &amp; capture" : "Charge &amp; refund"}</p>
         <p class="truncate font-semibold text-slate-900">${label}</p>
       </div>
     </div>
@@ -79,33 +82,40 @@ async function render() {
       </div>
     </div>
 
-    <div id="payArea" class="mt-5 flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
+    <div id="payArea" class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
       <div class="flex items-baseline gap-1">
         <span class="text-xs text-slate-500">Amount</span>
         <span class="text-2xl font-bold text-slate-900">$50.00</span>
       </div>
-      <button id="payBtn" type="button" class="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700">Pay $50.00</button>
+      <div class="flex gap-2">
+        <button id="declineBtn" type="button" class="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50">Simulate declined card</button>
+        <button id="payBtn" type="button" class="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700">${actionVerb} $50.00</button>
+      </div>
     </div>
     <div id="result" class="mt-4"></div>`;
 
-  document.getElementById("payBtn").addEventListener("click", async () => {
+  async function completeCheckout(forceDecline) {
     const btn = document.getElementById("payBtn");
+    const declineBtn = document.getElementById("declineBtn");
     const resultEl = document.getElementById("result");
     btn.disabled = true;
+    declineBtn.disabled = true;
     btn.textContent = "Processing...";
     resultEl.innerHTML = '<p class="text-sm text-slate-500">Contacting the gateway...</p>';
 
     // 1) The gateway completes the charge and returns the resulting webhook
     //    event, pre-signed for us to deliver (a real gateway would POST this
-    //    to our webhook URL itself).
+    //    to our webhook URL itself). forceDecline simulates the card being
+    //    declined inside the gateway.
     const { ok, body } = await api("/api/gateway/_mock/complete", {
       method: "POST",
-      body: JSON.stringify({ paymentIntentId }),
+      body: JSON.stringify({ paymentIntentId, forceDecline }),
     });
     if (!ok || !body.signature) {
       resultEl.innerHTML = `<p class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">${body.error || "Gateway error"}</p>`;
-      btn.textContent = "Pay $50.00";
+      btn.textContent = `${actionVerb} $50.00`;
       btn.disabled = false;
+      declineBtn.disabled = false;
       return;
     }
 
@@ -135,7 +145,11 @@ async function render() {
         </div>
       </div>`;
     btn.remove();
-  });
+    declineBtn.remove();
+  }
+
+  document.getElementById("payBtn").addEventListener("click", () => completeCheckout(false));
+  document.getElementById("declineBtn").addEventListener("click", () => completeCheckout(true));
 }
 
 render();

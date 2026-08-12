@@ -14,7 +14,7 @@ import {
   listStudentsByParent,
   listTrialClasses,
 } from "./bookings.js";
-import { getGateway } from "./gateway/index.js";
+import { getGateway, getGatewayForMode, type GatewayMode } from "./gateway/index.js";
 import { handleGatewayEvent, initiatePayment, payAndSettle } from "./payments.js";
 import { isValidGatewaySignature, signGatewayPayload } from "./webhookSigning.js";
 
@@ -24,7 +24,20 @@ declare module "express-session" {
     studentId?: number;
     bookingId?: number;
     paymentIntentId?: string;
+    gatewayMode?: GatewayMode;
   }
+}
+
+const GATEWAY_MODES: GatewayMode[] = ["hosted_checkout", "authorize_capture"];
+
+function isGatewayMode(value: unknown): value is GatewayMode {
+  return typeof value === "string" && (GATEWAY_MODES as string[]).includes(value);
+}
+
+/** Resolve the gateway adapter for the current session's chosen mode. */
+function sessionGateway(req: express.Request) {
+  const mode = req.session.gatewayMode;
+  return mode ? getGatewayForMode(mode) : getGateway();
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -41,6 +54,8 @@ export function createApp() {
     }),
   );
   app.use(express.static(path.join(__dirname, "public")));
+
+  app.get("/", (_req, res) => res.redirect("/flow/login.html"));
 
   app.get("/flow", (_req, res) => res.redirect("/flow/booking.html"));
 
@@ -111,7 +126,7 @@ export function createApp() {
       if (!isValidGatewaySignature(rawBody, signature)) {
         return res.status(400).json({ error: "Invalid webhook signature" });
       }
-      const result = await handleGatewayEvent(req.body);
+      const result = await handleGatewayEvent(req.body, sessionGateway(req));
       res.status(200).json(result);
     } catch (err) {
       next(err);
@@ -121,12 +136,12 @@ export function createApp() {
   app.post("/api/gateway/_mock/complete", async (req, res, next) => {
     try {
       if (process.env.NODE_ENV === "production") return res.status(404).end();
-      const { paymentIntentId } = req.body ?? {};
+      const { paymentIntentId, forceDecline } = req.body ?? {};
       if (typeof paymentIntentId !== "string") {
         return res.status(400).json({ error: "paymentIntentId is required" });
       }
-      const gateway = getGateway();
-      const event = await gateway.completeCheckout(paymentIntentId);
+      const gateway = sessionGateway(req);
+      const event = await gateway.completeCheckout(paymentIntentId, { forceDecline: Boolean(forceDecline) });
       const signature = signGatewayPayload(JSON.stringify(event));
       res.json({ event, signature });
     } catch (err) {
@@ -170,6 +185,8 @@ export function createApp() {
     req.session.parentId = undefined;
     req.session.studentId = undefined;
     req.session.bookingId = undefined;
+    req.session.paymentIntentId = undefined;
+    req.session.gatewayMode = undefined;
     res.status(204).end();
   });
 
@@ -185,6 +202,7 @@ export function createApp() {
         studentId: req.session.studentId ?? null,
         bookingId: req.session.bookingId ?? null,
         booking,
+        gatewayMode: req.session.gatewayMode ?? null,
       });
     } catch (err) {
       next(err);
@@ -239,10 +257,19 @@ export function createApp() {
       if (!req.session.bookingId) {
         return res.status(400).json({ error: "No booking in progress for this session" });
       }
-      const forceDecline = Boolean(req.body?.forceDecline);
-      const { paymentIntentId, redirectUrl } = await initiatePayment(req.session.bookingId, { forceDecline });
+      // The payment page lets the parent pick which gateway capability to use;
+      // remember it for the whole checkout so _mock/complete and the webhook
+      // settle against the same adapter.
+      if (req.body && "gatewayMode" in req.body) {
+        if (!isGatewayMode(req.body.gatewayMode)) {
+          return res.status(400).json({ error: `gatewayMode must be one of: ${GATEWAY_MODES.join(", ")}` });
+        }
+        req.session.gatewayMode = req.body.gatewayMode;
+      }
+      const gateway = sessionGateway(req);
+      const { paymentIntentId, redirectUrl } = await initiatePayment(req.session.bookingId, {}, gateway);
       req.session.paymentIntentId = paymentIntentId;
-      res.json({ paymentIntentId, redirectUrl });
+      res.json({ paymentIntentId, redirectUrl, gatewayMode: req.session.gatewayMode });
     } catch (err) {
       next(err);
     }
@@ -252,6 +279,8 @@ export function createApp() {
     req.session.parentId = undefined;
     req.session.studentId = undefined;
     req.session.bookingId = undefined;
+    req.session.paymentIntentId = undefined;
+    req.session.gatewayMode = undefined;
     res.status(204).end();
   });
 

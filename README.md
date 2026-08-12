@@ -26,20 +26,19 @@ npm run db:setup       # applies db/schema.sql then db/seed.sql
 npm run dev             # starts the server on http://localhost:3000
 ```
 
-Two demo UIs are served by the same app, both against the same API/data
-(styled with Tailwind via the Play CDN — needs internet in the browser):
+A single parent-facing flow is served by the app (styled with Tailwind via
+the Play CDN — needs internet in the browser):
 
-- `http://localhost:3000/` — an admin/dev page with book/pay/roster all
-  inline and a bookingId typed in by hand to move between steps. Picks any
-  student by design, for exercising the race/duplicate scenarios.
-- `http://localhost:3000/flow/login.html` — the parent-facing flow
-  (**Log in → Booking → Payment → Roster**). A parent logs in (demo, email
-  only — no password), then books a class for **their own children** rather
-  than picking any student. A server-side session (cookie, `express-session`)
-  carries "which parent, which booking is this browser currently working on"
-  between pages; the Payment page redirects to a gateway-hosted checkout page
-  (`flow/gateway-checkout.html`, a simulated Acme Pay page) that delivers the
-  signed webhook back to the app to settle the booking.
+- `http://localhost:3000/` redirects to `http://localhost:3000/flow/login.html`
+  — the parent flow (**Log in → Booking → Payment → Roster**). A parent logs
+  in (demo, email only — no password), then books a class for **their own
+  children** rather than picking any student. A server-side session (cookie,
+  `express-session`) carries "which parent, which booking is this browser
+  currently working on" between pages; the Payment page lets the parent pick
+  a gateway (charge &amp; refund vs. authorize &amp; capture) and redirects to
+  a gateway-hosted checkout page (`flow/gateway-checkout.html`, a simulated
+  Acme Pay page) where a declined card can be simulated and which delivers
+  the signed webhook back to the app to settle the booking.
   The Payment page doubles as the "show booking status after submission"
   view and the Roster page as the "roster for admin/teacher plus the
   parent's own booking status" view.
@@ -110,7 +109,11 @@ API, including the last-seat race run as two genuinely concurrent requests
   exactly 3/4 confirmed (used for the race demo — one seat left), a full
   4/4 class (overbooking demo), a pre-existing confirmed booking (duplicate
   demo), and a pending booking (id 9) wired for the declined-charge demo.
-- A bare single-page UI over the same API.
+- **UI**: a single parent-facing flow (`/` redirects to
+  `/flow/login.html` — Log in → Booking → Payment → Roster) served as static
+  files from `src/public/flow/`, styled with Tailwind via the Play CDN. No
+  separate admin single-page UI; `POST /api/bookings` and
+  `POST /api/bookings/:id/pay` remain as the unauthenticated API surface.
 
 ## The last-seat race (required scenario)
 
@@ -183,7 +186,11 @@ Real payments go through a third-party gateway asynchronously (PCI-hosted
 checkout, result via webhook), not an in-house synchronous call — see
 `PAYMENT_RACE_CONDITION.md` for the full design rationale. This repo mocks
 that integration (`src/gateway/`) behind one `PaymentGateway` interface, with
-two adapter implementations selected by `PAYMENT_GATEWAY_MODE` at startup:
+two adapter implementations. The gateway is chosen **per checkout**, not at
+deploy: the Payment page (`/flow/payment.html`) lets the parent pick between
+them, the choice is stored on the session (`gatewayMode`), and
+`getGatewayForMode` in `src/gateway/index.ts` returns the matching adapter so
+a payment intent is always completed/settled by the same one:
 
 - **`hosted_checkout`** (default) — charges immediately on checkout
   completion. A losing racer has genuinely been charged, so the loser branch
@@ -194,7 +201,9 @@ two adapter implementations selected by `PAYMENT_GATEWAY_MODE` at startup:
   all. Preferred when the gateway supports it (see §5 of
   `PAYMENT_RACE_CONDITION.md`).
 
-Both adapters emit the same shape of webhook event
+(`PAYMENT_GATEWAY_MODE` still sets the default used by the synchronous
+`/pay` shortcut and the test suite.) Both adapters emit the same shape of
+webhook event
 (`charge.succeeded` / `charge.authorized` / `charge.failed`, plus
 `refund.*`/`capture.succeeded`), handled by the single
 `handleGatewayEvent`/`claimSeatOrReject` path in `src/payments.ts` — the
@@ -203,8 +212,9 @@ seat-claim transaction doesn't know or care which adapter is active.
 - `POST /api/bookings/:id/pay` and `POST /api/session/pay` are the "instant
   demo" shortcut: they call `payAndSettle`, which starts a payment intent and
   immediately simulates the parent finishing checkout, synchronously
-  returning `{ status, reason }`. The classic admin page (`/`) uses this.
-- The real async surface — what the parent flow (`/flow/payment.html`) uses:
+  returning `{ status, reason }`. Used by the test suite (and the legacy
+  admin API surface).
+- The real async surface — used by the parent flow (`/flow/payment.html`):
   `POST /api/session/pay/start` starts a payment
   (`initiatePayment` → `{ paymentIntentId, redirectUrl }`) and redirects the
   browser to the gateway-hosted checkout page
@@ -279,8 +289,11 @@ seat-claim transaction doesn't know or care which adapter is active.
   their own children (`students.parent_id`). The session cookie identifies a
   *parent session and their in-progress booking*, not a verified identity.
   The legacy `POST /api/bookings` admin endpoint still takes any student ID.
-- "Payment" is mocked: `POST /api/bookings/:id/pay` either succeeds or is
-  told to fail via `{"simulateFailure": true}`; no real payment gateway.
+- "Payment" is mocked: the gateway checkout page (`/flow/gateway-checkout.html`)
+  decides success vs. a declined card (`forceDecline` → a `charge.failed`
+  webhook), so a failure is simulated *inside* the gateway, not by the app.
+  The synchronous `/pay` surface can also be told to fail via
+  `{"simulateFailure": true}`; no real payment gateway is contacted.
 - Capacity is fixed per class at creation time (`trial_classes.capacity`,
   defaults to 4 per the brief) rather than a global constant, so different
   trial classes could in principle have different caps.

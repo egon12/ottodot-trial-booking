@@ -67,21 +67,30 @@ Node process (`src/server.ts` calls `import "dotenv/config"`).
   `payment_failed` is terminal (not retryable — a fresh booking must be
   created instead). `cancelled` is modeled in the schema but has no wired-up
   endpoint.
-- **Two UIs, same API/data**, both served as static files by the same
-  Express app from `src/public/` (styled with Tailwind via the Play CDN):
-  - `/` (`src/public/index.html`) — single page, book/pay/roster inline,
-    bookingId typed in by hand between steps. Picks any student; uses the
-    synchronous `payAndSettle` shortcut.
-  - `/flow/login.html` (`src/public/flow/`) — the parent-facing flow
-    (Log in → Booking → Payment → Roster) built around a logged-in parent
-    (email-only demo login, no password): booking is scoped to the parent's
-    own children, and the Payment step goes through the async gateway
-    surface (`POST /api/session/pay/start` → `flow/gateway-checkout.html`
-    → signed webhook at `POST /api/gateway/webhook`). A server-side session
-    (`express-session`, in-memory store, cookie-based) tracks "which parent,
-    which booking is this browser working on" instead of passing IDs around.
-    Session-scoped API routes (`/api/session*` and `/api/parents`) live
-    alongside the plain ones in `src/app.ts`.
+- **One UI, served as static files** by the same Express app from
+  `src/public/` (styled with Tailwind via the Play CDN). `/` redirects to the
+  parent-facing flow at `/flow/login.html` (Log in → Booking → Payment →
+  Roster) built around a logged-in parent (email-only demo login, no
+  password): booking is scoped to the parent's own children. The Payment step
+  goes through the async gateway surface (`POST /api/session/pay/start` →
+  `flow/gateway-checkout.html` → signed webhook at
+  `POST /api/gateway/webhook`). A server-side session (`express-session`,
+  in-memory store, cookie-based) tracks "which parent, which booking is this
+  browser working on" instead of passing IDs around. Session-scoped API routes
+  (`/api/session*` and `/api/parents`) live alongside the plain ones in
+  `src/app.ts`.
+- **Gateway is chosen per checkout, not per deploy**: the Payment step lets
+  the parent pick between the two mock adapters — authorize+capture
+  (`authorize_capture`, `src/gateway/authorizeCaptureGateway.ts`) or
+  charge+refund (`hosted_checkout`, `src/gateway/hostedCheckoutGateway.ts`).
+  The chosen mode is stored on the session (`req.session.gatewayMode`) and
+  threaded through `pay/start` → `_mock/complete` → `webhook` so a payment
+  intent is always completed/settled by the same adapter
+  (`getGatewayForMode` in `src/gateway/index.ts`). Simulated payment failures
+  happen *inside* the gateway page: `flow/gateway-checkout.html` passes
+  `forceDecline` to `POST /api/gateway/_mock/complete`, which drives a
+  `charge.failed` webhook. (`/api/bookings/:id/pay` and `payAndSettle` remain
+  as the synchronous, config-driven surface used by tests.)
 - `db/schema.sql` — drops and recreates all tables (not additive
   migrations); `db/seed.sql` depends on running immediately after it and
   hardcodes IDs (e.g. booking id 9 is the payment-failure demo booking,

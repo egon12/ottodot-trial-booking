@@ -26,10 +26,6 @@
   <div class="mt-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
     <div id="body" class="text-sm text-slate-600">Loading...</div>
   </div>
-
-  <p class="mt-6 text-center text-sm text-slate-500">
-    <a href="/" class="font-medium text-indigo-600 hover:underline">Classic single-page demo &rarr;</a>
-  </p>
 </div>
 
 <script src="/flow/shared.js"></script>
@@ -50,6 +46,7 @@ async function render() {
   }
 
   const booking = session.booking;
+  const chosenMode = session.gatewayMode || "hosted_checkout";
 
   if (booking.status !== "pending_payment") {
     el.innerHTML = `
@@ -72,30 +69,62 @@ async function render() {
         <span class="text-xs text-slate-500">Amount</span>
         <span class="text-2xl font-bold text-slate-900">$50.00</span>
       </div>
+
+      <div class="mx-auto mt-5 max-w-md text-left">
+        <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Choose payment gateway</p>
+        <div class="mt-2 grid gap-2">
+          <label class="gateway-option flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-white p-3">
+            <input type="radio" name="gatewayMode" value="hosted_checkout" class="mt-1 h-4 w-4 accent-indigo-600" />
+            <span>
+              <span class="block text-sm font-semibold text-slate-900">Charge &amp; refund</span>
+              <span class="block text-xs text-slate-500">Hosted checkout charges on completion; a losing racer is refunded.</span>
+            </span>
+          </label>
+          <label class="gateway-option flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-white p-3">
+            <input type="radio" name="gatewayMode" value="authorize_capture" class="mt-1 h-4 w-4 accent-indigo-600" />
+            <span>
+              <span class="block text-sm font-semibold text-slate-900">Authorize &amp; capture</span>
+              <span class="block text-xs text-slate-500">Checkout only holds the amount; it is captured only when the seat is won.</span>
+            </span>
+          </label>
+        </div>
+      </div>
+
       <div class="mt-5 flex flex-wrap justify-center gap-2">
         <button id="goGatewayBtn" type="button" class="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700">Continue to payment gateway &rarr;</button>
-        <button id="goDeclineBtn" type="button" class="rounded-lg border border-red-300 bg-white px-5 py-2 text-sm font-semibold text-red-600 hover:bg-red-50">Simulate a declined card</button>
       </div>
-      <p class="mt-4 text-xs text-slate-500">You'll be redirected to the gateway's hosted checkout page (Acme Pay). The booking is only settled when the gateway's signed webhook arrives back at the app.</p>
+      <p class="mt-4 text-xs text-slate-500">You'll be redirected to the gateway's hosted checkout page (Acme Pay). A declined card can be simulated there. The booking is only settled when the gateway's signed webhook arrives back at the app.</p>
     </div>
     <div id="payResult" class="mt-4"></div>`;
 
-  async function startCheckout(forceDecline) {
+  document.querySelectorAll('input[name="gatewayMode"]').forEach((input) => {
+    if (input.value === chosenMode) input.checked = true;
+  });
+  const options = document.querySelectorAll(".gateway-option");
+  const highlightOption = () => {
+    options.forEach((label) => {
+      const selected = label.querySelector("input").checked;
+      label.classList.toggle("border-indigo-400", selected);
+      label.classList.toggle("bg-indigo-50", selected);
+    });
+  };
+  options.forEach((label) => label.querySelector("input").addEventListener("change", highlightOption));
+  highlightOption();
+
+  document.getElementById("goGatewayBtn").addEventListener("click", async () => {
+    const gatewayMode = document.querySelector('input[name="gatewayMode"]:checked').value;
     const resultEl = document.getElementById("payResult");
     resultEl.innerHTML = '<p class="text-sm text-slate-500">Starting payment at the gateway...</p>';
     const { ok, body } = await api("/api/session/pay/start", {
       method: "POST",
-      body: JSON.stringify({ forceDecline }),
+      body: JSON.stringify({ gatewayMode }),
     });
     if (!ok) {
       resultEl.innerHTML = `<p class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">${body.error}</p>`;
       return;
     }
     window.location.href = `/flow/gateway-checkout.html?intent=${body.paymentIntentId}`;
-  }
-
-  document.getElementById("goGatewayBtn").addEventListener("click", () => startCheckout(false));
-  document.getElementById("goDeclineBtn").addEventListener("click", () => startCheckout(true));
+  });
 }
 
 render();

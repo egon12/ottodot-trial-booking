@@ -8,22 +8,39 @@ function buildGateway(mode: GatewayMode): PaymentGateway {
   return mode === "authorize_capture" ? createAuthorizeCaptureGateway() : createHostedCheckoutGateway();
 }
 
-let cached: { mode: GatewayMode; gateway: PaymentGateway } | null = null;
+const byMode = new Map<GatewayMode, PaymentGateway>();
 let forced: PaymentGateway | null = null;
 
 /**
- * One gateway adapter for the process lifetime, chosen by config
- * (PAYMENT_GATEWAY_MODE) - not a per-request flag. Swapping settlement
- * strategy means picking a different gateway/product tier, which happens at
- * deploy time, not per checkout.
+ * Return the adapter for a specific settlement mode. Each mode keeps its own
+ * singleton instance for the process lifetime so a payment intent created by
+ * one mode is always completed/refunded/voided by the *same* adapter (each
+ * adapter holds its own in-memory intent store). Callers pick a mode per
+ * checkout (e.g. the payment page choosing between authorize+capture and
+ * charge+refund) rather than a per-process default.
+ */
+export function getGatewayForMode(mode: GatewayMode): PaymentGateway {
+  if (forced) return forced;
+  let gateway = byMode.get(mode);
+  if (!gateway) {
+    gateway = buildGateway(mode);
+    byMode.set(mode, gateway);
+  }
+  return gateway;
+}
+
+function defaultMode(): GatewayMode {
+  return process.env.PAYMENT_GATEWAY_MODE === "authorize_capture" ? "authorize_capture" : "hosted_checkout";
+}
+
+/**
+ * Convenience default used by non-session paths (e.g. the synchronous /pay
+ * shortcut and the desks that took a testing override). Mirrors the old
+ * process-global behaviour.
  */
 export function getGateway(): PaymentGateway {
   if (forced) return forced;
-  const mode: GatewayMode = process.env.PAYMENT_GATEWAY_MODE === "authorize_capture" ? "authorize_capture" : "hosted_checkout";
-  if (!cached || cached.mode !== mode) {
-    cached = { mode, gateway: buildGateway(mode) };
-  }
-  return cached.gateway;
+  return getGatewayForMode(defaultMode());
 }
 
 /** Test-only: force a specific adapter instance regardless of env. Pass null to clear the override. */
