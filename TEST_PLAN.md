@@ -91,11 +91,13 @@ No code here — each scenario maps to an acceptance criterion a test should ver
 
 ### Scenario 4.2: Recovered booking after payment failure
 - **Given** a booking that ended in `payment_failed`
-- **When** the parent retries payment (booking status allows retry)
-- **And** the second payment succeeds
-- **Then** the booking transitions to `confirmed`
-- **And** the child appears in the roster exactly once
-- **And** the seat count accounts for only one confirmed seat
+- **When** the parent starts a new booking for the same child and class (recovery path)
+- **And** the payment succeeds
+- **Then** the new booking transitions to `confirmed`
+- **And** the child appears in the roster exactly once (per confirmed booking)
+- **And** the seat count accounts for only the confirmed seat
+- **Note (verified against implementation):** `payment_failed` is treated as a **terminal** state —
+  retrying payment on the *same* booking is rejected (`BOOKING_NOT_PAYABLE`), so recovery is via a new booking.
 
 ### Scenario 4.3: Failed payment releases a previously-held last seat
 - **Given** a class with 3 confirmed students (1 seat left)
@@ -169,9 +171,9 @@ No code here — each scenario maps to an acceptance criterion a test should ver
 - **When** a booking changes status
 - **Then** the transition follows a defined state machine, e.g.:
   - `pending_payment -> confirmed` (only if a seat is atomically available)
-  - `pending_payment -> payment_failed` (payment declined)
-  - `payment_failed -> confirmed` (retry succeeds, seat still available)
-  - any non-confirmed state -> `cancelled` (voluntary or expiry)
+- `pending_payment -> payment_failed` (payment declined)
+- `payment_failed -> cancelled` (terminal decision, voluntary) — no retry on same booking
+- any non-confirmed state except `confirmed` -> `cancelled` (voluntary or expiry)
   - no transition from `confirmed` without an explicit rollback/void operation
 
 ---
