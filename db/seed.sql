@@ -10,7 +10,8 @@ insert into students (parent_id, name) values
   (1, 'Chandra Tan'),      -- id 1, Alice's kid
   (1, 'Dewi Tan'),         -- id 2, Alice's other kid
   (2, 'Eka Santoso'),      -- id 3, Budi's kid
-  (2, 'Fajar Santoso');    -- id 4, Budi's other kid
+  (2, 'Fajar Santoso'),    -- id 4, Budi's other kid
+  (1, 'Kwik Tan');         -- id 5, Alice's other kid
 
 insert into trial_classes (subject, starts_at, capacity) values
   ('Intro to Science', now() + interval '2 days', 4),   -- id 1: plenty of open seats

@@ -1,6 +1,7 @@
 import { pool } from "./db/pool.js";
 
-export type BookingStatus = "pending_payment" | "confirmed" | "payment_failed" | "cancelled";
+export type BookingStatus =
+  "pending_payment" | "confirmed" | "payment_failed" | "cancelled";
 
 export class BookingError extends Error {
   constructor(
@@ -8,6 +9,7 @@ export class BookingError extends Error {
     public readonly code:
       | "STUDENT_NOT_FOUND"
       | "CLASS_NOT_FOUND"
+      | "CLASS_FULL"
       | "DUPLICATE_CONFIRMED"
       | "BOOKING_NOT_FOUND"
       | "BOOKING_NOT_PAYABLE",
@@ -26,27 +28,59 @@ export class BookingError extends Error {
  * free up seats.
  */
 export async function createBooking(studentId: number, trialClassId: number) {
-  const student = await pool.query("select id from students where id = $1", [studentId]);
-  if (student.rowCount === 0) throw new BookingError("Student not found", "STUDENT_NOT_FOUND");
+  const student = await pool.query("select id from students where id = $1", [
+    studentId,
+  ]);
+  if (student.rowCount === 0)
+    throw new BookingError("Student not found", "STUDENT_NOT_FOUND");
 
-  const trialClass = await pool.query("select id from trial_classes where id = $1", [trialClassId]);
-  if (trialClass.rowCount === 0) throw new BookingError("Trial class not found", "CLASS_NOT_FOUND");
-
-  const existingConfirmed = await pool.query(
-    "select id from bookings where student_id = $1 and trial_class_id = $2 and status = 'confirmed'",
-    [studentId, trialClassId],
+  const trialClass = await pool.query(
+    "select id from trial_classes where id = $1",
+    [trialClassId],
   );
-  if (existingConfirmed.rowCount && existingConfirmed.rowCount > 0) {
-    throw new BookingError("Student already has a confirmed booking for this class", "DUPLICATE_CONFIRMED");
+  if (trialClass.rowCount === 0)
+    throw new BookingError("Trial class not found", "CLASS_NOT_FOUND");
+
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    const existingConfirmed = await client.query(
+      "select id, student_id from bookings where trial_class_id = $1 and status = 'confirmed'",
+      [trialClassId],
+    );
+
+    if (existingConfirmed.rowCount && existingConfirmed.rowCount >= 4) {
+      throw new BookingError("The class already full booked", "CLASS_FULL");
+    }
+
+    const studentBookings = existingConfirmed.rows.filter(
+      (i) => i.student_id == studentId,
+    );
+
+    if (studentBookings.length >= 1) {
+      throw new BookingError(
+        "Student already has a confirmed booking for this class",
+        "DUPLICATE_CONFIRMED",
+      );
+    }
+
+    const result = await pool.query(
+      `insert into bookings (student_id, trial_class_id, status)
+	    values ($1, $2, 'pending_payment')
+	    returning id, student_id, trial_class_id, status, created_at`,
+      [studentId, trialClassId],
+    );
+
+    await client.query("COMMIT");
+
+    return result.rows[0];
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
   }
-
-  const result = await pool.query(
-    `insert into bookings (student_id, trial_class_id, status)
-     values ($1, $2, 'pending_payment')
-     returning id, student_id, trial_class_id, status, created_at`,
-    [studentId, trialClassId],
-  );
-  return result.rows[0];
 }
 
 export async function getBooking(bookingId: number) {
@@ -80,22 +114,33 @@ export async function getBookingDetail(bookingId: number) {
 // initiatePayment.
 
 export async function listParents() {
-  const result = await pool.query("select id, name, email from parents order by id");
+  const result = await pool.query(
+    "select id, name, email from parents order by id",
+  );
   return result.rows;
 }
 
 export async function getParentById(parentId: number) {
-  const result = await pool.query("select id, name, email from parents where id = $1", [parentId]);
+  const result = await pool.query(
+    "select id, name, email from parents where id = $1",
+    [parentId],
+  );
   return result.rows[0] ?? null;
 }
 
 export async function getParentByEmail(email: string) {
-  const result = await pool.query("select id, name, email from parents where lower(email) = lower($1)", [email]);
+  const result = await pool.query(
+    "select id, name, email from parents where lower(email) = lower($1)",
+    [email],
+  );
   return result.rows[0] ?? null;
 }
 
 export async function listStudentsByParent(parentId: number) {
-  const result = await pool.query("select id, name from students where parent_id = $1 order by id", [parentId]);
+  const result = await pool.query(
+    "select id, name from students where parent_id = $1 order by id",
+    [parentId],
+  );
   return result.rows;
 }
 
@@ -112,10 +157,12 @@ export async function listTrialClasses() {
 }
 
 export async function getRoster(trialClassId: number) {
-  const trialClass = await pool.query("select id, subject, starts_at, capacity from trial_classes where id = $1", [
-    trialClassId,
-  ]);
-  if (trialClass.rowCount === 0) throw new BookingError("Trial class not found", "CLASS_NOT_FOUND");
+  const trialClass = await pool.query(
+    "select id, subject, starts_at, capacity from trial_classes where id = $1",
+    [trialClassId],
+  );
+  if (trialClass.rowCount === 0)
+    throw new BookingError("Trial class not found", "CLASS_NOT_FOUND");
 
   const roster = await pool.query(
     `select s.id as student_id, s.name as student_name, b.id as booking_id, b.status, b.updated_at
