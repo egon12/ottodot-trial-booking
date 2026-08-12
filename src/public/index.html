@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Ottodot Trial Booking (demo)</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  h1 { font-size: 1.3rem; }
+  section { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin-bottom: 1.5rem; }
+  label { display: block; margin: 0.5rem 0 0.2rem; font-size: 0.9rem; }
+  select, button { font-size: 1rem; padding: 0.4rem; }
+  button { cursor: pointer; margin-top: 0.75rem; margin-right: 0.5rem; }
+  pre { background: #f6f6f6; padding: 0.75rem; border-radius: 6px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin-top: 0.5rem; }
+  td, th { border: 1px solid #ddd; padding: 0.4rem 0.6rem; text-align: left; font-size: 0.9rem; }
+  .status { font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>Ottodot Trial Booking (demo)</h1>
+
+<section>
+  <h2>1. Book a trial class</h2>
+  <label for="student">Student</label>
+  <select id="student"></select>
+  <label for="class">Trial class</label>
+  <select id="class"></select>
+  <div>
+    <button id="bookBtn">Book (create pending booking)</button>
+  </div>
+  <div id="bookingResult"></div>
+</section>
+
+<section>
+  <h2>2. Pay for a booking</h2>
+  <label for="bookingId">Booking ID</label>
+  <input id="bookingId" type="number" style="font-size:1rem;padding:0.4rem;width:6rem" />
+  <div>
+    <button id="payBtn">Pay (succeed)</button>
+    <button id="payFailBtn">Pay (simulate failure)</button>
+  </div>
+  <div id="payResult"></div>
+</section>
+
+<section>
+  <h2>3. Roster (admin/teacher view)</h2>
+  <label for="rosterClass">Trial class</label>
+  <select id="rosterClass"></select>
+  <button id="rosterBtn">Load roster</button>
+  <div id="rosterResult"></div>
+</section>
+
+<script>
+const students = [
+  { id: 1, name: "Chandra Tan" },
+  { id: 2, name: "Dewi Tan" },
+  { id: 3, name: "Eka Santoso" },
+  { id: 4, name: "Fajar Santoso" },
+];
+
+async function loadClasses() {
+  const res = await fetch("/api/trial-classes");
+  const classes = await res.json();
+  for (const sel of [document.getElementById("class"), document.getElementById("rosterClass")]) {
+    sel.innerHTML = classes
+      .map((c) => `<option value="${c.id}">#${c.id} ${c.subject} (${c.seats_remaining}/${c.capacity} seats left)</option>`)
+      .join("");
+  }
+}
+
+function fillStudents() {
+  document.getElementById("student").innerHTML = students
+    .map((s) => `<option value="${s.id}">#${s.id} ${s.name}</option>`)
+    .join("");
+}
+
+document.getElementById("bookBtn").addEventListener("click", async () => {
+  const studentId = Number(document.getElementById("student").value);
+  const trialClassId = Number(document.getElementById("class").value);
+  const res = await fetch("/api/bookings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ studentId, trialClassId }),
+  });
+  const body = await res.json();
+  document.getElementById("bookingResult").innerHTML = `<pre>${JSON.stringify(body, null, 2)}</pre>`;
+  if (res.ok) document.getElementById("bookingId").value = body.id;
+  loadClasses();
+});
+
+async function pay(simulateFailure) {
+  const id = Number(document.getElementById("bookingId").value);
+  const res = await fetch(`/api/bookings/${id}/pay`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ simulateFailure }),
+  });
+  const body = await res.json();
+  document.getElementById("payResult").innerHTML = `<pre class="status">${JSON.stringify(body, null, 2)}</pre>`;
+  loadClasses();
+}
+document.getElementById("payBtn").addEventListener("click", () => pay(false));
+document.getElementById("payFailBtn").addEventListener("click", () => pay(true));
+
+document.getElementById("rosterBtn").addEventListener("click", async () => {
+  const id = document.getElementById("rosterClass").value;
+  const res = await fetch(`/api/trial-classes/${id}/roster`);
+  const body = await res.json();
+  const rows = body.roster
+    .map((r) => `<tr><td>${r.student_id}</td><td>${r.student_name}</td><td>${r.booking_id}</td><td>${r.status}</td></tr>`)
+    .join("");
+  document.getElementById("rosterResult").innerHTML = `
+    <p>${body.trialClass.subject} - ${body.roster.length}/${body.trialClass.capacity} confirmed</p>
+    <table><thead><tr><th>Student ID</th><th>Name</th><th>Booking ID</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>
+  `;
+});
+
+fillStudents();
+loadClasses();
+</script>
+</body>
+</html>
