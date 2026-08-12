@@ -57,6 +57,21 @@ export async function getBooking(bookingId: number) {
   return result.rows[0] ?? null;
 }
 
+/** Same as getBooking, but joined with student/class names for display in the UI. */
+export async function getBookingDetail(bookingId: number) {
+  const result = await pool.query(
+    `select b.id, b.status, b.created_at, b.updated_at,
+            s.id as student_id, s.name as student_name,
+            tc.id as trial_class_id, tc.subject as class_subject, tc.starts_at as class_starts_at
+     from bookings b
+     join students s on s.id = b.student_id
+     join trial_classes tc on tc.id = b.trial_class_id
+     where b.id = $1`,
+    [bookingId],
+  );
+  return result.rows[0] ?? null;
+}
+
 /**
  * The core last-seat race handling.
  *
@@ -70,7 +85,10 @@ export async function getBooking(bookingId: number) {
  *
  * The unique partial index on bookings(student_id, trial_class_id) WHERE
  * status = 'confirmed' is a second, independent guard against duplicate
- * confirmed rows (e.g. a retried request), enforced by Postgres itself.
+ * confirmed rows, enforced by Postgres itself. The application-level
+ * duplicate check below (for the case where a student has two separate
+ * pending_payment bookings for the same class) exists so that hitting this
+ * index returns a clean payment_failed instead of an unhandled 500.
  */
 export async function confirmPayment(bookingId: number, options: { simulateFailure?: boolean } = {}) {
   const client: PoolClient = await pool.connect();
@@ -93,6 +111,28 @@ export async function confirmPayment(bookingId: number, options: { simulateFailu
       [booking.trial_class_id],
     );
     const trialClass = classResult.rows[0];
+
+    // A student can end up with more than one pending_payment booking for the
+    // same class (e.g. they started checkout twice in separate tabs). Both
+    // pay calls serialize on the class row lock above, so it's safe to check
+    // here for an already-confirmed booking by this same student for this
+    // class and fail the second one gracefully instead of hitting the
+    // partial unique index as a raw, unhandled constraint violation.
+    const duplicateResult = await client.query(
+      "select id from bookings where student_id = $1 and trial_class_id = $2 and status = 'confirmed' and id != $3",
+      [booking.student_id, booking.trial_class_id, bookingId],
+    );
+    if (duplicateResult.rowCount && duplicateResult.rowCount > 0) {
+      await client.query(
+        "insert into payment_attempts (booking_id, status, reason) values ($1, 'failed', 'duplicate_confirmed')",
+        [bookingId],
+      );
+      await client.query("update bookings set status = 'payment_failed', updated_at = now() where id = $1", [
+        bookingId,
+      ]);
+      await client.query("commit");
+      return { status: "payment_failed", reason: "duplicate_confirmed" } as const;
+    }
 
     const countResult = await client.query(
       "select count(*)::int as confirmed_count from bookings where trial_class_id = $1 and status = 'confirmed'",
@@ -139,7 +179,7 @@ export async function confirmPayment(bookingId: number, options: { simulateFailu
 export async function listTrialClasses() {
   const result = await pool.query(
     `select tc.id, tc.subject, tc.starts_at, tc.capacity,
-            tc.capacity - count(b.id) filter (where b.status = 'confirmed') as seats_remaining
+            (tc.capacity - count(b.id) filter (where b.status = 'confirmed'))::int as seats_remaining
      from trial_classes tc
      left join bookings b on b.trial_class_id = tc.id
      group by tc.id

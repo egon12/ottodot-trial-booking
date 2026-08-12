@@ -25,8 +25,20 @@ npm run db:setup       # applies db/schema.sql then db/seed.sql
 npm run dev             # starts the server on http://localhost:3000
 ```
 
-Open `http://localhost:3000` for the demo UI (book → pay → see status →
-view roster), or drive it directly:
+Two demo UIs are served by the same app, both against the same API/data:
+
+- `http://localhost:3000/` — a single page with book/pay/roster all inline,
+  a bookingId typed in by hand to move between steps.
+- `http://localhost:3000/flow/booking.html` — a 3-page flow (**Booking →
+  Payment → Roster**) that mirrors how a real product would split this up.
+  It uses a server-side session (cookie, `express-session`) to carry "which
+  booking is this browser currently working on" between pages instead of the
+  user copying a booking ID around; the Payment page simulates a redirect to
+  a payment gateway. Each page also doubles as the required "show booking
+  status after submission" (Payment page) and "roster for admin/teacher, and
+  the parent's own booking status" (Roster page) views.
+
+Or drive the API directly:
 
 ```bash
 curl localhost:3000/api/trial-classes
@@ -62,6 +74,11 @@ API, including the last-seat race run as two genuinely concurrent requests
   `POST /api/bookings` (create a pending booking),
   `POST /api/bookings/:id/pay` (mock payment, the "confirm" step),
   `GET /api/bookings/:id` (status lookup).
+  Session-scoped equivalents used by the 3-page flow: `GET /api/session`
+  (current student/booking + status), `POST /api/session/book`,
+  `POST /api/session/pay`, `POST /api/session/reset` — same underlying
+  `bookings.ts` logic, just keyed off the session cookie instead of a
+  bookingId in the request.
 - **Seed data** (`db/seed.sql`): a class with open seats, a class with
   exactly 3/4 confirmed (used for the race demo — one seat left), a full
   4/4 class (overbooking demo), a pre-existing confirmed booking (duplicate
@@ -137,9 +154,14 @@ I'd do next."
   seat lost to a competitor); `cancelled` is modeled in the schema/status
   check constraint for completeness (e.g. a future "parent cancels" action)
   but no endpoint exercises it in this slice — deliberately cut, see below.
-- **Duplicate bookings**: prevented twice — an app-level check at booking
-  creation time (fast-path, good error message), and a DB-level partial
-  unique index enforced unconditionally (the real guarantee).
+- **Duplicate bookings**: prevented at three layers — an app-level check at
+  booking creation time (fast-path, good error message); a check inside the
+  payment transaction for the edge case where a student ends up with *two*
+  separate `pending_payment` bookings for the same class (e.g. two tabs) —
+  the second `pay` call sees the first already confirmed and fails cleanly
+  with `payment_failed`/`duplicate_confirmed` instead of hitting a raw
+  constraint violation; and a DB-level partial unique index enforced
+  unconditionally underneath both (the real guarantee).
 - **Payment failure**: `POST /api/bookings/:id/pay` runs the mock payment
   inside the same transaction as the capacity check; on failure (simulated
   or seat-lost) the booking is marked `payment_failed` and a row is logged
@@ -163,9 +185,10 @@ I'd do next."
 
 ## Assumptions
 
-- One booking attempt = one HTTP request; no auth/session layer — parent
-  and student are just IDs passed in (this take-home is about booking
-  reliability, not auth).
+- No real auth — parent/student are just IDs passed in (this take-home is
+  about booking reliability, not auth). The 3-page flow's session cookie
+  identifies a *browser tab's in-progress booking*, not an authenticated
+  parent.
 - "Payment" is mocked: `POST /api/bookings/:id/pay` either succeeds or is
   told to fail via `{"simulateFailure": true}`; no real payment gateway.
 - Capacity is fixed per class at creation time (`trial_classes.capacity`,
@@ -176,7 +199,9 @@ I'd do next."
 
 ## What I deliberately cut
 
-- No auth/session management.
+- No real auth. The 3-page flow's `express-session` uses the default
+  in-memory store (fine for a single-process demo; would need a shared store
+  like Redis behind more than one server instance).
 - No cancellation endpoint (status is modeled, action isn't wired up).
 - No background job to expire abandoned `pending_payment` rows or to notify
   users when a seat frees up.

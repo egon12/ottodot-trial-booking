@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Roster</title>
+<link rel="stylesheet" href="/flow/shared.css" />
+</head>
+<body>
+<nav>
+  <a href="/flow/booking.html">1. Booking</a>
+  <a href="/flow/payment.html">2. Payment</a>
+  <a href="/flow/roster.html" class="active">3. Roster</a>
+  <span class="spacer"></span>
+  <a href="/index.html" class="muted">Classic single-page demo &rarr;</a>
+  <button id="resetSessionBtn" class="reset" type="button">Start over</button>
+</nav>
+
+<h1>Step 3 - Roster</h1>
+
+<section>
+  <h2>Your booking (student view)</h2>
+  <div id="ownBooking">Loading...</div>
+</section>
+
+<section>
+  <h2>Class roster (teacher view)</h2>
+  <label for="rosterClass">Trial class</label>
+  <select id="rosterClass"></select>
+  <button id="rosterBtn" type="button">Load roster</button>
+  <div id="rosterResult"></div>
+</section>
+
+<script src="/flow/shared.js"></script>
+<script>
+async function renderOwnBooking() {
+  const session = await getSession();
+  const el = document.getElementById("ownBooking");
+  if (!session.bookingId || !session.booking) {
+    el.innerHTML = `<p class="muted">No booking yet for this session. <a href="/flow/booking.html">Book a class &rarr;</a></p>`;
+    return;
+  }
+  const b = session.booking;
+  el.innerHTML = `<p>Booking #${b.id}: ${b.class_subject} for ${b.student_name} -
+    <span class="status ${b.status}">${b.status}</span></p>`;
+}
+
+async function loadClasses() {
+  const { body: classes } = await api("/api/trial-classes");
+  document.getElementById("rosterClass").innerHTML = classes
+    .map((c) => `<option value="${c.id}">#${c.id} ${c.subject} (${c.seats_remaining}/${c.capacity} seats left)</option>`)
+    .join("");
+}
+
+document.getElementById("rosterBtn").addEventListener("click", async () => {
+  const id = document.getElementById("rosterClass").value;
+  const { body } = await api(`/api/trial-classes/${id}/roster`);
+  const rows = body.roster
+    .map((r) => `<tr><td>${r.student_id}</td><td>${r.student_name}</td><td>${r.booking_id}</td><td><span class="status confirmed">${r.status}</span></td></tr>`)
+    .join("");
+  document.getElementById("rosterResult").innerHTML = `
+    <p>${body.trialClass.subject} - ${body.roster.length}/${body.trialClass.capacity} confirmed</p>
+    <table><thead><tr><th>Student ID</th><th>Name</th><th>Booking ID</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>
+  `;
+});
+
+renderOwnBooking();
+loadClasses();
+</script>
+</body>
+</html>

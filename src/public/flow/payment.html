@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Payment</title>
+<link rel="stylesheet" href="/flow/shared.css" />
+</head>
+<body>
+<nav>
+  <a href="/flow/booking.html">1. Booking</a>
+  <a href="/flow/payment.html" class="active">2. Payment</a>
+  <a href="/flow/roster.html">3. Roster</a>
+  <span class="spacer"></span>
+  <a href="/index.html" class="muted">Classic single-page demo &rarr;</a>
+  <button id="resetSessionBtn" class="reset" type="button">Start over</button>
+</nav>
+
+<h1>Step 2 - Payment</h1>
+<div id="body">Loading...</div>
+
+<script src="/flow/shared.js"></script>
+<script>
+function fmtBooking(booking) {
+  return `Booking #${booking.id} - ${booking.class_subject} for ${booking.student_name}`;
+}
+
+async function render() {
+  const session = await getSession();
+  const el = document.getElementById("body");
+
+  if (!session.bookingId || !session.booking) {
+    el.innerHTML = `
+      <section>
+        <p>No booking in progress for this session.</p>
+        <p><a href="/flow/booking.html">Go to Booking &rarr;</a></p>
+      </section>`;
+    return;
+  }
+
+  const booking = session.booking;
+
+  if (booking.status !== "pending_payment") {
+    el.innerHTML = `
+      <section>
+        <p>${fmtBooking(booking)}</p>
+        <p>Status: <span class="status ${booking.status}">${booking.status}</span></p>
+        <p><a href="/flow/roster.html">View roster &rarr;</a> &middot;
+           <a href="/flow/booking.html">Book another &rarr;</a></p>
+      </section>`;
+    return;
+  }
+
+  el.innerHTML = `
+    <section class="gateway">
+      <p class="muted">Simulated redirect to a payment gateway</p>
+      <p>${fmtBooking(booking)}</p>
+      <p class="muted">Mock amount: $50.00</p>
+      <button id="payBtn" type="button">Pay now</button>
+      <button id="payFailBtn" type="button" class="secondary">Simulate payment failure</button>
+    </section>
+    <div id="payResult"></div>`;
+
+  async function pay(simulateFailure) {
+    document.getElementById("payResult").innerHTML = "<p class=\"muted\">Processing payment...</p>";
+    const { body } = await api("/api/session/pay", {
+      method: "POST",
+      body: JSON.stringify({ simulateFailure }),
+    });
+    document.getElementById("payResult").innerHTML = `
+      <section>
+        <p>Result: <span class="status ${body.status}">${body.status}</span>${body.reason ? ` (${body.reason})` : ""}</p>
+        <p><a href="/flow/roster.html">View roster &rarr;</a> &middot;
+           <a href="/flow/booking.html">Book another &rarr;</a></p>
+      </section>`;
+  }
+
+  document.getElementById("payBtn").addEventListener("click", () => pay(false));
+  document.getElementById("payFailBtn").addEventListener("click", () => pay(true));
+}
+
+render();
+</script>
+</body>
+</html>

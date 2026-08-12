@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Book a Trial Class</title>
+<link rel="stylesheet" href="/flow/shared.css" />
+</head>
+<body>
+<nav>
+  <a href="/flow/booking.html" class="active">1. Booking</a>
+  <a href="/flow/payment.html">2. Payment</a>
+  <a href="/flow/roster.html">3. Roster</a>
+  <span class="spacer"></span>
+  <a href="/index.html" class="muted">Classic single-page demo &rarr;</a>
+  <button id="resetSessionBtn" class="reset" type="button">Start over</button>
+</nav>
+
+<h1>Step 1 - Book a trial class</h1>
+<p class="muted">Pick a child and an available trial class. Submitting creates a
+  <code>pending_payment</code> booking and takes you to the Payment step - no seat
+  is reserved yet, capacity is only checked when payment is confirmed.</p>
+
+<section>
+  <label for="student">Student</label>
+  <select id="student"></select>
+
+  <label for="class">Trial class</label>
+  <select id="class"></select>
+
+  <div>
+    <button id="bookBtn" type="button">Book &amp; continue to payment &rarr;</button>
+  </div>
+  <div id="result"></div>
+</section>
+
+<script src="/flow/shared.js"></script>
+<script>
+const students = [
+  { id: 1, name: "Chandra Tan" },
+  { id: 2, name: "Dewi Tan" },
+  { id: 3, name: "Eka Santoso" },
+  { id: 4, name: "Fajar Santoso" },
+];
+
+async function loadClasses() {
+  const { body: classes } = await api("/api/trial-classes");
+  document.getElementById("class").innerHTML = classes
+    .map((c) => `<option value="${c.id}">#${c.id} ${c.subject} (${c.seats_remaining}/${c.capacity} seats left)</option>`)
+    .join("");
+}
+
+function fillStudents() {
+  document.getElementById("student").innerHTML = students
+    .map((s) => `<option value="${s.id}">#${s.id} ${s.name}</option>`)
+    .join("");
+}
+
+document.getElementById("bookBtn").addEventListener("click", async () => {
+  const studentId = Number(document.getElementById("student").value);
+  const trialClassId = Number(document.getElementById("class").value);
+  const resultEl = document.getElementById("result");
+  resultEl.innerHTML = "<p class=\"muted\">Booking...</p>";
+
+  const { ok, body } = await api("/api/session/book", {
+    method: "POST",
+    body: JSON.stringify({ studentId, trialClassId }),
+  });
+
+  if (!ok) {
+    resultEl.innerHTML = `<pre>${JSON.stringify(body, null, 2)}</pre>`;
+    return;
+  }
+
+  resultEl.innerHTML = `<pre>${JSON.stringify(body, null, 2)}</pre><p>Redirecting to payment...</p>`;
+  window.location.href = "/flow/payment.html";
+});
+
+fillStudents();
+loadClasses();
+</script>
+</body>
+</html>
